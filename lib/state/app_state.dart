@@ -26,9 +26,10 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  List<LedgerEntry> get monthEntries => entries.where((entry) {
-    return entry.date.year == selectedMonth.year &&
-        entry.date.month == selectedMonth.month;
+  List<LedgerEntry> get monthEntries => entriesForMonth(selectedMonth);
+
+  List<LedgerEntry> entriesForMonth(DateTime month) => entries.where((entry) {
+    return entry.date.year == month.year && entry.date.month == month.month;
   }).toList();
 
   List<LedgerEntry> entriesForYear(int year) =>

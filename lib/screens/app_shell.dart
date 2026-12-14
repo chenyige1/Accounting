@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -17,23 +18,63 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell> {
   int index = 0;
+  late final PageController _pageController;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController();
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(appStateProvider);
-    final pages = [
-      const HomeScreen(),
-      const StatisticsScreen(),
-      const AccountsScreen(),
-      const SettingsScreen(),
-    ];
     return Scaffold(
-      body: state.isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : IndexedStack(index: index, children: pages),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          PageView(
+            controller: _pageController,
+            scrollBehavior: ScrollConfiguration.of(context).copyWith(
+              dragDevices: {
+                ...ScrollConfiguration.of(context).dragDevices,
+                PointerDeviceKind.mouse,
+              },
+            ),
+            onPageChanged: (value) => setState(() => index = value),
+            children: const [
+              _TabPage(child: HomeScreen()),
+              _TabPage(child: StatisticsScreen()),
+              _TabPage(child: AccountsScreen()),
+              _TabPage(child: SettingsScreen()),
+            ],
+          ),
+          if (state.isLoading)
+            ColoredBox(
+              color: Theme.of(context).colorScheme.surface,
+              child: const Center(child: CircularProgressIndicator()),
+            ),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
-        onDestinationSelected: (value) => setState(() => index = value),
+        onDestinationSelected: (value) {
+          if ((value - index).abs() > 1) {
+            _pageController.jumpToPage(value);
+          } else {
+            _pageController.animateToPage(
+              value,
+              duration: const Duration(milliseconds: 240),
+              curve: Curves.easeOutCubic,
+            );
+          }
+        },
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.receipt_long_outlined),
@@ -67,5 +108,26 @@ class _AppShellState extends ConsumerState<AppShell> {
             )
           : null,
     );
+  }
+}
+
+class _TabPage extends StatefulWidget {
+  const _TabPage({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_TabPage> createState() => _TabPageState();
+}
+
+class _TabPageState extends State<_TabPage>
+    with AutomaticKeepAliveClientMixin<_TabPage> {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }

@@ -6,7 +6,9 @@ import '../models.dart';
 import '../state/app_state.dart';
 import '../utils.dart';
 import '../widgets/entry_tile.dart';
+import 'entry_search_screen.dart';
 import 'entry_screen.dart';
+import 'ledger_list_screen.dart';
 import 'statistics_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
@@ -30,6 +32,13 @@ class HomeScreen extends ConsumerWidget {
             style: TextStyle(fontWeight: FontWeight.w700),
           ),
           actions: [
+            IconButton(
+              tooltip: '搜索账单',
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const EntrySearchScreen()),
+              ),
+              icon: const Icon(Icons.search),
+            ),
             TextButton.icon(
               onPressed: () async {
                 final picked = await showDatePicker(
@@ -121,6 +130,7 @@ class _Summary extends StatelessWidget {
                     label: '收入',
                     value: state.monthlyIncome,
                     color: const Color(0xFF247A5D),
+                    onTap: () => _showEntries(context, state, EntryType.income),
                   ),
                 ),
                 Expanded(
@@ -128,6 +138,8 @@ class _Summary extends StatelessWidget {
                     label: '支出',
                     value: state.monthlyExpense,
                     color: const Color(0xFFC65750),
+                    onTap: () =>
+                        _showEntries(context, state, EntryType.expense),
                   ),
                 ),
               ],
@@ -151,6 +163,18 @@ class _Summary extends StatelessWidget {
       ),
     );
   }
+
+  void _showEntries(BuildContext context, AppState state, EntryType type) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => LedgerListScreen(
+          title: '本月${type.label}明细',
+          period: state.selectedMonth,
+          type: type,
+        ),
+      ),
+    );
+  }
 }
 
 class _Metric extends StatelessWidget {
@@ -158,34 +182,43 @@ class _Metric extends StatelessWidget {
     required this.label,
     required this.value,
     required this.color,
+    required this.onTap,
   });
   final String label;
   final int value;
   final Color color;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        label,
-        style: TextStyle(
-          color: Theme.of(
-            context,
-          ).colorScheme.onPrimaryContainer.withValues(alpha: .72),
-          fontSize: 12,
+  Widget build(BuildContext context) => InkWell(
+    borderRadius: BorderRadius.circular(10),
+    onTap: onTap,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onPrimaryContainer,
+                fontSize: 12,
+              ),
+            ),
+            const Icon(Icons.chevron_right, size: 16),
+          ],
         ),
-      ),
-      const SizedBox(height: 3),
-      Text(
-        formatMoney(value),
-        style: TextStyle(
-          color: color,
-          fontWeight: FontWeight.w700,
-          fontSize: 14,
+        const SizedBox(height: 3),
+        Text(
+          formatMoney(value),
+          style: TextStyle(
+            color: color,
+            fontWeight: FontWeight.w700,
+            fontSize: 14,
+          ),
         ),
-      ),
-    ],
+      ],
+    ),
   );
 }
 

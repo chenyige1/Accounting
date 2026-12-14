@@ -7,6 +7,7 @@ import '../main.dart';
 import '../models.dart';
 import '../state/app_state.dart';
 import '../utils.dart';
+import 'ledger_list_screen.dart';
 
 class StatisticsScreen extends ConsumerStatefulWidget {
   const StatisticsScreen({this.budgetOnly = false, super.key});
@@ -22,24 +23,40 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(appStateProvider);
-    final selectedYear = state.selectedMonth.year;
-    final periodEntries = yearly
-        ? state.entriesForYear(selectedYear)
+    final month = state.selectedMonth;
+    final entries = yearly
+        ? state.entriesForYear(month.year)
         : state.monthEntries;
-    final income = state.totalForEntries(periodEntries, EntryType.income);
-    final expense = state.totalForEntries(periodEntries, EntryType.expense);
-    final categories = <int, int>{};
-    for (final entry in periodEntries.where(
-      (item) => item.type == EntryType.expense,
-    )) {
-      categories.update(
-        state.rootCategory(entry.categoryId)?.id ?? 0,
-        (value) => value + entry.amount,
-        ifAbsent: () => entry.amount,
+    final previousEntries = yearly
+        ? state.entriesForYear(month.year - 1)
+        : state.entriesForMonth(DateTime(month.year, month.month - 1));
+    final income = state.totalForEntries(entries, EntryType.income);
+    final expense = state.totalForEntries(entries, EntryType.expense);
+    final expensesByCategory = _categoryTotals(
+      state,
+      entries,
+      EntryType.expense,
+    );
+    final period = yearly ? '${month.year}年' : '${month.year}年${month.month}月';
+
+    void openDetails(EntryType type, {int? categoryId}) {
+      final categoryName = state.categoryById(categoryId)?.name ?? '未分类';
+      final subject = categoryId == null
+          ? type.label
+          : '$categoryName · ${type.label}';
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => LedgerListScreen(
+            title: '$period ${subject}明细',
+            period: month,
+            yearly: yearly,
+            type: type,
+            rootCategoryId: categoryId,
+          ),
+        ),
       );
     }
-    final sorted = categories.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
+
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -60,7 +77,15 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
               onSelectionChanged: (selection) =>
                   setState(() => yearly = selection.first),
             ),
-          yearly ? _YearSelector(state: state) : _MonthSelector(state: state),
+          _PeriodSelector(
+            label: period,
+            yearly: yearly,
+            onStep: (step) => state.changeMonth(
+              yearly
+                  ? DateTime(month.year + step, month.month)
+                  : DateTime(month.year, month.month + step),
+            ),
+          ),
           const SizedBox(height: 12),
           if (!widget.budgetOnly) ...[
             Row(
@@ -70,6 +95,7 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                     title: yearly ? '年度收入' : '本月收入',
                     value: income,
                     color: const Color(0xFF247A5D),
+                    onTap: () => openDetails(EntryType.income),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -78,6 +104,7 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                     title: yearly ? '年度支出' : '本月支出',
                     value: expense,
                     color: const Color(0xFFC65750),
+                    onTap: () => openDetails(EntryType.expense),
                   ),
                 ),
               ],
@@ -93,83 +120,31 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
               ),
             _PeriodChart(
               yearly: yearly,
-              year: selectedYear,
-              month: state.selectedMonth,
-              entries: periodEntries,
+              year: month.year,
+              month: month,
+              entries: entries,
             ),
             const SizedBox(height: 12),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      '支出分类',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 16,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    if (sorted.isEmpty)
-                      Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Text(yearly ? '本年还没有支出数据' : '本月还没有支出数据'),
-                        ),
-                      )
-                    else
-                      ...sorted.map((item) {
-                        final category = state.categoryById(item.key);
-                        final ratio = expense == 0 ? 0.0 : item.value / expense;
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 14),
-                          child: Column(
-                            children: [
-                              Row(
-                                children: [
-                                  Text(
-                                    '${category?.icon ?? '📦'}  ${category?.name ?? '未分类'}',
-                                  ),
-                                  const Spacer(),
-                                  Text(
-                                    formatMoney(item.value),
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    '${(ratio * 100).round()}%',
-                                    style: TextStyle(
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.onSurfaceVariant,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 7),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(6),
-                                child: LinearProgressIndicator(
-                                  value: ratio,
-                                  minHeight: 9,
-                                  color: _categoryColor(item.key),
-                                  backgroundColor: Theme.of(
-                                    context,
-                                  ).colorScheme.surfaceContainerHighest,
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-                  ],
-                ),
+            _CategoryRanking(
+              type: EntryType.expense,
+              amounts: expensesByCategory,
+              previousAmounts: _categoryTotals(
+                state,
+                previousEntries,
+                EntryType.expense,
               ),
+              total: expense,
+              previousPeriod: yearly ? '上年' : '上月',
+              state: state,
+              onSelect: (id) => openDetails(EntryType.expense, categoryId: id),
+            ),
+            const SizedBox(height: 12),
+            _CategoryRanking(
+              type: EntryType.income,
+              amounts: _categoryTotals(state, entries, EntryType.income),
+              total: income,
+              state: state,
+              onSelect: (id) => openDetails(EntryType.income, categoryId: id),
             ),
             const SizedBox(height: 12),
           ],
@@ -192,76 +167,191 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                 title: category.name,
                 categoryId: category.id,
                 state: state,
-                expense: categories[category.id] ?? 0,
+                expense: expensesByCategory[category.id] ?? 0,
               ),
           ],
         ],
       ),
     );
   }
-
-  Color _categoryColor(int id) =>
-      Colors.primaries[id.abs() % Colors.primaries.length].shade400;
 }
 
-class _MonthSelector extends StatelessWidget {
-  const _MonthSelector({required this.state});
-  final AppState state;
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      IconButton(
-        onPressed: () => state.changeMonth(
-          DateTime(state.selectedMonth.year, state.selectedMonth.month - 1),
-        ),
-        icon: const Icon(Icons.chevron_left),
-      ),
-      Expanded(
-        child: Center(
-          child: Text(
-            '${state.selectedMonth.year}年${state.selectedMonth.month}月',
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
-          ),
-        ),
-      ),
-      IconButton(
-        onPressed: () => state.changeMonth(
-          DateTime(state.selectedMonth.year, state.selectedMonth.month + 1),
-        ),
-        icon: const Icon(Icons.chevron_right),
-      ),
-    ],
-  );
+Map<int, int> _categoryTotals(
+  AppState state,
+  Iterable<LedgerEntry> entries,
+  EntryType type,
+) {
+  final totals = <int, int>{};
+  for (final entry in entries.where((entry) => entry.type == type)) {
+    final id = state.rootCategory(entry.categoryId)?.id ?? 0;
+    totals[id] = (totals[id] ?? 0) + entry.amount;
+  }
+  return totals;
 }
 
-class _YearSelector extends StatelessWidget {
-  const _YearSelector({required this.state});
+class _CategoryRanking extends StatelessWidget {
+  const _CategoryRanking({
+    required this.type,
+    required this.amounts,
+    this.previousAmounts = const {},
+    this.previousPeriod,
+    required this.total,
+    required this.state,
+    required this.onSelect,
+  });
+
+  final EntryType type;
+  final Map<int, int> amounts;
+  final Map<int, int> previousAmounts;
+  final String? previousPeriod;
+  final int total;
   final AppState state;
+  final ValueChanged<int> onSelect;
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      IconButton(
-        onPressed: () => state.changeMonth(
-          DateTime(state.selectedMonth.year - 1, state.selectedMonth.month),
+  Widget build(BuildContext context) {
+    final ids = {...amounts.keys, ...previousAmounts.keys}.toList()
+      ..sort((a, b) {
+        final byCurrent = (amounts[b] ?? 0).compareTo(amounts[a] ?? 0);
+        return byCurrent != 0
+            ? byCurrent
+            : (previousAmounts[b] ?? 0).compareTo(previousAmounts[a] ?? 0);
+      });
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${type.label}分类排行',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            if (ids.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Text('该期间没有${type.label}数据'),
+              ),
+            for (final id in ids) _row(context, id),
+          ],
         ),
-        icon: const Icon(Icons.chevron_left),
       ),
-      Expanded(
-        child: Center(
-          child: Text(
-            '${state.selectedMonth.year}年',
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
+    );
+  }
+
+  Widget _row(BuildContext context, int id) {
+    final category = state.categoryById(id);
+    final current = amounts[id] ?? 0;
+    final ratio = total == 0 ? 0.0 : current / total;
+    final change = current - (previousAmounts[id] ?? 0);
+    final colors = Theme.of(context).colorScheme;
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => onSelect(id),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${category?.icon ?? '📦'}  ${category?.name ?? '未分类'}',
+                  ),
+                ),
+                Text(
+                  formatMoney(current),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(width: 8),
+                Text('${(ratio * 100).round()}%'),
+                const Icon(Icons.chevron_right, size: 18),
+              ],
+            ),
+            if (previousPeriod case final period?)
+              Text(
+                _comparison(period, current, change),
+                style: TextStyle(
+                  color: change > 0
+                      ? colors.error
+                      : change < 0
+                      ? colors.primary
+                      : colors.onSurfaceVariant,
+                ),
+              ),
+            const SizedBox(height: 6),
+            LinearProgressIndicator(
+              value: ratio,
+              borderRadius: BorderRadius.circular(6),
+              minHeight: 7,
+              color:
+                  Colors.primaries[id.abs() % Colors.primaries.length].shade400,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _comparison(String period, int current, int change) {
+    if (change == 0) return '与${period}持平';
+    if (change == current) return '较${period}新增 ${formatMoney(current)}';
+    final direction = change > 0 ? '增加' : '减少';
+    return '较$period$direction ${formatMoney(change.abs())}';
+  }
+}
+
+class _PeriodSelector extends StatefulWidget {
+  const _PeriodSelector({
+    required this.label,
+    required this.yearly,
+    required this.onStep,
+  });
+
+  final String label;
+  final bool yearly;
+  final ValueChanged<int> onStep;
+
+  @override
+  State<_PeriodSelector> createState() => _PeriodSelectorState();
+}
+
+class _PeriodSelectorState extends State<_PeriodSelector> {
+  double distance = 0;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onHorizontalDragStart: (_) => distance = 0,
+    onHorizontalDragUpdate: (details) => distance += details.delta.dx,
+    onHorizontalDragEnd: (_) {
+      if (distance.abs() >= 36) widget.onStep(distance < 0 ? 1 : -1);
+    },
+    child: Row(
+      children: [
+        IconButton(
+          tooltip: widget.yearly ? '上一年' : '上个月',
+          icon: const Icon(Icons.chevron_left),
+          onPressed: () => widget.onStep(-1),
+        ),
+        Expanded(
+          child: Center(
+            child: Text(
+              widget.label,
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
+            ),
           ),
         ),
-      ),
-      IconButton(
-        onPressed: () => state.changeMonth(
-          DateTime(state.selectedMonth.year + 1, state.selectedMonth.month),
+        IconButton(
+          tooltip: widget.yearly ? '下一年' : '下个月',
+          icon: const Icon(Icons.chevron_right),
+          onPressed: () => widget.onStep(1),
         ),
-        icon: const Icon(Icons.chevron_right),
-      ),
-    ],
+      ],
+    ),
   );
 }
 
@@ -270,34 +360,36 @@ class _StatCard extends StatelessWidget {
     required this.title,
     required this.value,
     required this.color,
+    required this.onTap,
   });
+
   final String title;
   final int value;
   final Color color;
+  final VoidCallback onTap;
+
   @override
   Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-              fontSize: 12,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: Theme.of(context).textTheme.labelMedium),
+            const SizedBox(height: 8),
+            Text(
+              formatMoney(value),
+              style: TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            formatMoney(value),
-            style: TextStyle(
-              fontSize: 19,
-              fontWeight: FontWeight.w800,
-              color: color,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     ),
   );

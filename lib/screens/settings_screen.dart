@@ -119,7 +119,12 @@ class SettingsScreen extends ConsumerWidget {
             child: const ListTile(
               leading: Icon(Icons.info_outline),
               title: Text('版本'),
-              trailing: Text('1.0.0'),
+              trailing: Text(
+                String.fromEnvironment(
+                  'FLUTTER_BUILD_NAME',
+                  defaultValue: '1.1.0',
+                ),
+              ),
             ),
           ),
         ],
