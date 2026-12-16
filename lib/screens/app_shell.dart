@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../main.dart';
+import '../state/account_privacy.dart';
 import 'accounts_screen.dart';
 import 'entry_screen.dart';
 import 'home_screen.dart';
@@ -19,16 +20,21 @@ class AppShell extends ConsumerStatefulWidget {
 class _AppShellState extends ConsumerState<AppShell> {
   int index = 0;
   late final PageController _pageController;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
     _pageController = PageController();
+    _lifecycle = AppLifecycleListener(
+      onHide: () => ref.read(accountPrivacyProvider).lock(),
+    );
   }
 
   @override
   void dispose() {
     _pageController.dispose();
+    _lifecycle.dispose();
     super.dispose();
   }
 
@@ -47,7 +53,12 @@ class _AppShellState extends ConsumerState<AppShell> {
                 PointerDeviceKind.mouse,
               },
             ),
-            onPageChanged: (value) => setState(() => index = value),
+            onPageChanged: (value) {
+              if (index == 2 && value != 2) {
+                ref.read(accountPrivacyProvider).lock();
+              }
+              setState(() => index = value);
+            },
             children: const [
               _TabPage(child: HomeScreen()),
               _TabPage(child: StatisticsScreen()),

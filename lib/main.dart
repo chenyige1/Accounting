@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'data/database.dart';
+import 'state/account_privacy.dart';
 import 'state/app_state.dart';
 import 'screens/app_shell.dart';
 
@@ -18,11 +19,18 @@ Future<void> main() async {
   final database = await AppDatabase.open();
   final state = AppState(database);
   await state.load();
-  final savedTheme = await SharedPreferencesAsync().getString('theme');
+  final preferences = SharedPreferencesAsync();
+  final savedTheme = await preferences.getString('theme');
+  final accountCredential =
+      await preferences.getString(AccountPrivacy.preferenceKey) ?? '';
   runApp(
     ProviderScope(
       overrides: [
         appStateProvider.overrideWith((ref) => state),
+        accountPrivacyProvider.overrideWith(
+          (ref) =>
+              AccountPrivacy(AccountPrivacy.saveCredential, accountCredential),
+        ),
         themeProvider.overrideWith(
           (ref) =>
               ThemeMode.values

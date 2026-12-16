@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../amount_calculator.dart';
 import '../main.dart';
 import '../models.dart';
 import '../state/app_state.dart';
 import '../utils.dart';
+import '../widgets/category_icon.dart';
+import '../widgets/entry_keypad.dart';
+import 'settings_screen.dart';
 
 class EntryScreen extends ConsumerStatefulWidget {
   const EntryScreen({
@@ -12,6 +16,7 @@ class EntryScreen extends ConsumerStatefulWidget {
     this.initialType = EntryType.expense,
     super.key,
   });
+
   final LedgerEntry? entry;
   final EntryType initialType;
 
@@ -25,9 +30,10 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
   int? categoryId;
   int? accountId;
   int? toAccountId;
-  late TextEditingController noteController;
+  String note = '';
   String amount = '';
   bool busy = false;
+  bool keypadOpen = false;
 
   @override
   void initState() {
@@ -45,42 +51,27 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
     accountId = entry?.accountId;
     toAccountId = entry?.toAccountId;
     amount = entry == null ? '' : inputAmount(entry.amount);
-    noteController = TextEditingController(text: entry?.note ?? '');
-  }
-
-  @override
-  void dispose() {
-    noteController.dispose();
-    super.dispose();
+    note = entry?.note ?? '';
   }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(appStateProvider);
     final transfer = type == EntryType.transfer;
-    final root = state.rootCategory(categoryId);
-    final selected = state.categoryById(categoryId);
-    final roots = state.categories.where(
-      (c) =>
-          c.type == type &&
-          c.parentId == null &&
-          (!c.isArchived || c.id == root?.id),
-    );
-    final children = root == null
-        ? <Category>[]
-        : state.categories
-              .where(
-                (c) =>
-                    c.parentId == root.id &&
-                    (!c.isArchived || c.id == selected?.id),
-              )
-              .toList();
-    final sourceAccounts = state.accounts
-        .where((a) => !a.isArchived || a.id == accountId)
+    final accounts = state.accounts
+        .where(
+          (account) =>
+              !account.isArchived ||
+              account.id == accountId ||
+              account.id == toAccountId,
+        )
         .toList();
-    final source =
-        accountId ?? state.lastAccountId ?? sourceAccounts.firstOrNull?.id;
-    final destinations = sourceAccounts.where((a) => a.id != source).toList();
+    final source = accountId ?? state.lastAccountId ?? accounts.firstOrNull?.id;
+    final sourceName = accounts.where((a) => a.id == source).firstOrNull?.name;
+    final destinationName = accounts
+        .where((a) => a.id == toAccountId)
+        .firstOrNull
+        ?.name;
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.entry == null ? '记一笔' : '编辑账单'),
@@ -94,198 +85,404 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
         ],
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+        bottom: false,
+        child: Column(
           children: [
-            SegmentedButton<EntryType>(
-              segments: const [
-                ButtonSegment(
-                  value: EntryType.expense,
-                  label: Text('支出'),
-                  icon: Icon(Icons.arrow_upward),
-                ),
-                ButtonSegment(
-                  value: EntryType.income,
-                  label: Text('收入'),
-                  icon: Icon(Icons.arrow_downward),
-                ),
-                ButtonSegment(
-                  value: EntryType.transfer,
-                  label: Text('转账'),
-                  icon: Icon(Icons.swap_horiz),
-                ),
-              ],
-              selected: {type},
-              onSelectionChanged: (values) => setState(() {
-                type = values.first;
-                categoryId = null;
-              }),
-            ),
-            const SizedBox(height: 18),
-            if (!transfer) ...[
-              Text('选择分类', style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final c in roots)
-                    ChoiceChip(
-                      selected: c.id == root?.id,
-                      label: Text('${c.icon} ${c.name}'),
-                      onSelected: (_) => setState(() => categoryId = c.id),
-                    ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: SegmentedButton<EntryType>(
+                segments: const [
+                  ButtonSegment(
+                    value: EntryType.expense,
+                    label: Text('支出'),
+                    icon: Icon(Icons.arrow_upward),
+                  ),
+                  ButtonSegment(
+                    value: EntryType.income,
+                    label: Text('收入'),
+                    icon: Icon(Icons.arrow_downward),
+                  ),
+                  ButtonSegment(
+                    value: EntryType.transfer,
+                    label: Text('转账'),
+                    icon: Icon(Icons.swap_horiz),
+                  ),
                 ],
+                selected: {type},
+                onSelectionChanged: busy
+                    ? null
+                    : (values) => setState(() {
+                        type = values.first;
+                        categoryId = null;
+                      }),
               ),
-              if (children.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                const Text('细分分类'),
-                Wrap(
-                  spacing: 8,
+            ),
+            if (!transfer)
+              Expanded(child: _categories(state))
+            else
+              const Spacer(),
+          ],
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+        child: Material(
+          elevation: 4,
+          color: Theme.of(context).colorScheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(22),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
                   children: [
-                    for (final c in children)
-                      ChoiceChip(
-                        selected: c.id == categoryId,
-                        label: Text(c.name),
-                        onSelected: (_) => setState(() => categoryId = c.id),
-                      ),
+                    _field(
+                      Icons.account_balance_wallet_outlined,
+                      '账户',
+                      transfer
+                          ? '${sourceName ?? '转出'} → ${destinationName ?? '转入'}'
+                          : sourceName ?? '未选择',
+                      () => _chooseAccounts(accounts, source),
+                    ),
+                    _field(
+                      Icons.edit_note,
+                      '备注',
+                      note.isEmpty ? '添加' : note,
+                      () => _editNote(state),
+                    ),
+                    _field(
+                      Icons.event_outlined,
+                      '日期',
+                      formatDate(date),
+                      _pickDate,
+                    ),
                   ],
                 ),
-              ],
-            ],
-            const SizedBox(height: 18),
-            DropdownButtonFormField<int>(
-              initialValue: source,
-              isExpanded: true,
-              decoration: InputDecoration(
-                labelText: transfer ? '转出账户' : '账户',
-                prefixIcon: const Icon(Icons.account_balance_wallet_outlined),
-              ),
-              items: sourceAccounts
-                  .map(
-                    (account) => DropdownMenuItem(
-                      value: account.id,
-                      child: Text(
-                        '${account.icon}  ${account.name}',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (value) => setState(() {
-                accountId = value;
-                if (toAccountId == value) toAccountId = null;
-              }),
-            ),
-            if (transfer) ...[
-              const SizedBox(height: 12),
-              DropdownButtonFormField<int>(
-                key: ValueKey(source),
-                initialValue: toAccountId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: '转入账户',
-                  prefixIcon: Icon(Icons.move_to_inbox_outlined),
-                ),
-                items: destinations
-                    .map(
-                      (account) => DropdownMenuItem(
-                        value: account.id,
-                        child: Text(
-                          account.name,
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextButton.icon(
+                        onPressed: busy
+                            ? null
+                            : () => setState(() => keypadOpen = !keypadOpen),
+                        icon: Icon(
+                          keypadOpen
+                              ? Icons.keyboard_hide_outlined
+                              : Icons.calculate_outlined,
+                        ),
+                        label: Text(
+                          amount.isEmpty ? '¥ 0.00' : '¥ $amount',
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleLarge,
                         ),
                       ),
-                    )
-                    .toList(),
-                onChanged: (value) => setState(() => toAccountId = value),
-              ),
-            ],
-            const SizedBox(height: 12),
-            TextField(
-              controller: noteController,
-              maxLength: 80,
-              decoration: const InputDecoration(
-                labelText: '备注',
-                hintText: '例如：和朋友吃火锅 🍲',
-                prefixIcon: Icon(Icons.edit_note),
-              ),
-            ),
-            const SizedBox(height: 5),
-            InkWell(
-              onTap: () async {
-                final picked = await showDatePicker(
-                  context: context,
-                  initialDate: date,
-                  firstDate: DateTime(2020),
-                  lastDate: DateTime(2100),
-                );
-                if (mounted && picked != null)
-                  setState(
-                    () => date = DateTime(
-                      picked.year,
-                      picked.month,
-                      picked.day,
-                      date.hour,
-                      date.minute,
                     ),
-                  );
-              },
-              borderRadius: BorderRadius.circular(12),
-              child: InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: '日期',
-                  prefixIcon: Icon(Icons.event_outlined),
+                    FilledButton(
+                      onPressed: busy ? null : () => _save(state, source),
+                      child: const Text('保存账单'),
+                    ),
+                  ],
                 ),
-                child: Text('${date.year}年${date.month}月${date.day}日'),
-              ),
+                if (keypadOpen)
+                  EntryKeypad(
+                    keyHeight: (MediaQuery.sizeOf(context).height * .07).clamp(
+                      26.0,
+                      46.0,
+                    ),
+                    onKey: busy ? null : _onKey,
+                  ),
+              ],
             ),
-            const SizedBox(height: 20),
-            _AmountDisplay(amount: amount),
-            const SizedBox(height: 10),
-            _Keypad(onKey: _onKey),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: busy
-                  ? null
-                  : () => _save(state, source, children.isNotEmpty),
-              icon: const Icon(Icons.check),
-              label: const Text('保存账单'),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  void _onKey(String key) => setState(() {
-    if (key == '⌫') {
-      if (amount.isNotEmpty) amount = amount.substring(0, amount.length - 1);
-      return;
-    }
-    if (key == '.' && amount.contains('.')) return;
-    if (key == '.' && amount.isEmpty) amount = '0';
-    if (amount.contains('.') && amount.split('.').last.length >= 2) return;
-    if (amount == '0' && key != '.') amount = '';
-    if (key != '.' && !amount.contains('.') && amount.length >= 10) return;
-    amount += key;
-  });
+  Widget _field(
+    IconData icon,
+    String label,
+    String value,
+    VoidCallback onTap,
+  ) => Expanded(
+    child: TextButton(
+      onPressed: busy ? null : onTap,
+      style: TextButton.styleFrom(padding: const EdgeInsets.all(4)),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16),
+              const SizedBox(width: 3),
+              Text(label),
+            ],
+          ),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+    ),
+  );
 
-  Future<void> _save(AppState state, int? source, bool needsChild) async {
-    final parsed = parseCents(amount);
+  Widget _categories(AppState state) {
+    final selected = state.categoryById(categoryId);
+    final selectedRoot = state.rootCategory(categoryId);
+    final roots = state.categories.where(
+      (c) =>
+          c.type == type &&
+          c.parentId == null &&
+          (!c.isArchived || c.id == selectedRoot?.id),
+    );
+    final children = <int, List<Category>>{};
+    for (final category in state.categories) {
+      final parentId = category.parentId;
+      if (parentId != null &&
+          category.type == type &&
+          (!category.isArchived || category.id == categoryId)) {
+        (children[parentId] ??= []).add(category);
+      }
+    }
+    final leaves = roots.where((c) => !children.containsKey(c.id));
+    final groups = roots.where((c) => children.containsKey(c.id));
+    return ListView(
+      key: ValueKey(type),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '选择分类',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            TextButton.icon(
+              onPressed: busy
+                  ? null
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => CategoryManagementScreen(state: state),
+                      ),
+                    ),
+              icon: const Icon(Icons.tune, size: 18),
+              label: const Text('分类管理'),
+            ),
+          ],
+        ),
+        if (selected?.parentId == null &&
+            selected != null &&
+            children.containsKey(selected.id))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text('原账单分类：${selected.name}'),
+          ),
+        Wrap(spacing: 8, children: leaves.map(_categoryChip).toList()),
+        if (groups.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text('细分分类', style: Theme.of(context).textTheme.titleSmall),
+          ),
+        for (final group in groups)
+          ExpansionTile(
+            key: PageStorageKey('category-${group.id}'),
+            initiallyExpanded: group.id == selectedRoot?.id,
+            tilePadding: EdgeInsets.zero,
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            leading: CategoryIcon(group.icon),
+            title: Text(group.name),
+            subtitle: selected?.parentId == group.id
+                ? Text(selected!.name)
+                : null,
+            children: [
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  spacing: 8,
+                  children: children[group.id]!.map(_categoryChip).toList(),
+                ),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _categoryChip(Category category) => ChoiceChip(
+    selected: category.id == categoryId,
+    avatar: CategoryIcon(category.icon, size: 17),
+    label: Text(category.name),
+    onSelected: busy ? null : (_) => setState(() => categoryId = category.id),
+  );
+
+  Future<void> _chooseAccounts(List<Account> accounts, int? source) async {
     final transfer = type == EntryType.transfer;
-    final category = state.categoryById(categoryId);
-    final valid = transfer
-        ? toAccountId != null && toAccountId != source
-        : category != null &&
-              (!needsChild ||
-                  category.parentId != null ||
-                  widget.entry?.categoryId == categoryId);
-    if (parsed == null || parsed <= 0 || source == null || !valid) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(transfer ? '请填写金额及两个不同的账户' : '请填写金额、账户和分类（有细分时请选择细分）'),
+    final result = await showModalBottomSheet<(int?, int?)>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) {
+        var selectedSource = source;
+        var destination = toAccountId;
+        return StatefulBuilder(
+          builder: (context, update) => SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _accountPicker(
+                    accounts,
+                    selectedSource,
+                    transfer ? '转出账户' : '账户',
+                    (value) => update(() {
+                      selectedSource = value;
+                      if (destination == value) destination = null;
+                    }),
+                  ),
+                  if (transfer) ...[
+                    const SizedBox(height: 12),
+                    _accountPicker(
+                      accounts.where((a) => a.id != selectedSource),
+                      destination,
+                      '转入账户',
+                      (value) => update(() => destination = value),
+                      key: ValueKey(selectedSource),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: selectedSource == null
+                        ? null
+                        : () => Navigator.pop(context, (
+                            selectedSource,
+                            destination,
+                          )),
+                    child: const Text('完成'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (mounted && result != null) {
+      setState(() {
+        accountId = result.$1;
+        toAccountId = result.$2;
+      });
+    }
+  }
+
+  Widget _accountPicker(
+    Iterable<Account> accounts,
+    int? selected,
+    String label,
+    ValueChanged<int?> onChanged, {
+    Key? key,
+  }) {
+    return DropdownButtonFormField<int>(
+      key: key,
+      initialValue: accounts.any((a) => a.id == selected) ? selected : null,
+      isExpanded: true,
+      decoration: InputDecoration(labelText: label),
+      items: [
+        for (final account in accounts)
+          DropdownMenuItem(
+            value: account.id,
+            child: Text(
+              '${account.icon}  ${account.name}',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      onChanged: onChanged,
+    );
+  }
+
+  Future<void> _editNote(AppState state) async {
+    final suggestions = state.commonNotes(type, categoryId);
+    final result = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => _NoteSheet(note: note, suggestions: suggestions),
+    );
+    if (mounted && result != null) setState(() => note = result);
+  }
+
+  Future<void> _pickDate() async {
+    final first = DateTime(2020);
+    final last = DateTime(2100, 12, 31);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: date,
+      firstDate: date.isBefore(first) ? date : first,
+      lastDate: date.isAfter(last) ? date : last,
+    );
+    if (mounted && picked != null) {
+      setState(
+        () => date = DateTime(
+          picked.year,
+          picked.month,
+          picked.day,
+          date.hour,
+          date.minute,
         ),
       );
+    }
+  }
+
+  void _onKey(String key) {
+    if (key == '=') {
+      final cents = evaluateAmount(amount);
+      if (cents == null) {
+        _message('请输入有效算式，金额须大于 0');
+      } else {
+        setState(() => amount = inputAmount(cents));
+      }
+      return;
+    }
+    setState(() => amount = appendAmountKey(amount, key));
+  }
+
+  void _message(String message) => ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(SnackBar(content: Text(message)));
+
+  Future<void> _save(AppState state, int? source) async {
+    final parsed = evaluateAmount(amount);
+    final transfer = type == EntryType.transfer;
+    final category = state.categoryById(categoryId);
+    final validCategory =
+        category != null &&
+        category.type == type &&
+        (widget.entry?.categoryId == category.id ||
+            (!category.isArchived &&
+                !state.categories.any(
+                  (child) =>
+                      child.parentId == category.id &&
+                      child.type == type &&
+                      !child.isArchived,
+                )));
+    if (parsed == null) {
+      _message('请输入有效金额或算式，金额须大于 0');
+      setState(() => keypadOpen = true);
+      return;
+    }
+    if (source == null ||
+        (transfer
+            ? toAccountId == null || toAccountId == source
+            : !validCategory)) {
+      _message(transfer ? '请选择两个不同的账户' : '请选择账户和分类');
       return;
     }
     setState(() => busy = true);
@@ -297,7 +494,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
       accountId: source,
       categoryId: transfer ? null : categoryId,
       toAccountId: transfer ? toAccountId : null,
-      note: noteController.text.trim(),
+      note: note,
       createdAt: widget.entry?.createdAt,
     );
     try {
@@ -312,9 +509,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() => busy = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('保存失败，请重试')));
+      _message('保存失败，请重试');
     }
   }
 
@@ -336,52 +531,81 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
         ],
       ),
     );
-    if (confirmed == true) {
+    if (confirmed == true && mounted) {
       await ref.read(appStateProvider).deleteEntry(widget.entry!);
       if (context.mounted) Navigator.pop(context);
     }
   }
 }
 
-class _AmountDisplay extends StatelessWidget {
-  const _AmountDisplay({required this.amount});
-  final String amount;
+class _NoteSheet extends StatefulWidget {
+  const _NoteSheet({required this.note, required this.suggestions});
+
+  final String note;
+  final List<String> suggestions;
+
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(vertical: 16),
-    alignment: Alignment.center,
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(18),
-    ),
-    child: Text(
-      amount.isEmpty ? '¥ 0.00' : '¥ $amount',
-      style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800),
-    ),
-  );
+  State<_NoteSheet> createState() => _NoteSheetState();
 }
 
-class _Keypad extends StatelessWidget {
-  const _Keypad({required this.onKey});
-  final ValueChanged<String> onKey;
+class _NoteSheetState extends State<_NoteSheet> {
+  late final controller = TextEditingController(text: widget.note);
+
   @override
-  Widget build(BuildContext context) {
-    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '⌫'];
-    return GridView.count(
-      crossAxisCount: 3,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 7,
-      crossAxisSpacing: 7,
-      childAspectRatio: 2.15,
-      children: keys
-          .map(
-            (key) => OutlinedButton(
-              onPressed: () => onKey(key),
-              child: Text(key, style: const TextStyle(fontSize: 21)),
-            ),
-          )
-          .toList(),
-    );
+  void dispose() {
+    controller.dispose();
+    super.dispose();
   }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        20,
+        20,
+        16 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('备注', style: Theme.of(context).textTheme.titleLarge),
+          if (widget.suggestions.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text('常用备注'),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final note in widget.suggestions)
+                  ActionChip(
+                    label: Text(
+                      note,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onPressed: () => Navigator.pop(context, note),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 12),
+          TextField(
+            controller: controller,
+            maxLength: 80,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => Navigator.pop(context, controller.text.trim()),
+            decoration: const InputDecoration(labelText: '输入备注'),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton(
+              onPressed: () => Navigator.pop(context, controller.text.trim()),
+              child: const Text('完成'),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

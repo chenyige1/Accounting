@@ -7,6 +7,7 @@ import '../main.dart';
 import '../models.dart';
 import '../state/app_state.dart';
 import '../utils.dart';
+import '../widgets/category_icon.dart';
 import 'ledger_list_screen.dart';
 
 class StatisticsScreen extends ConsumerStatefulWidget {
@@ -257,9 +258,11 @@ class _CategoryRanking extends StatelessWidget {
           children: [
             Row(
               children: [
+                CategoryIcon(category?.icon ?? '📦', size: 19),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '${category?.icon ?? '📦'}  ${category?.name ?? '未分类'}',
+                    category?.name ?? '未分类',
                   ),
                 ),
                 Text(

@@ -13,14 +13,18 @@ import '../data/database.dart';
 import '../data/ledger_csv.dart';
 import '../data/legacy_csv_importer.dart';
 import '../models.dart';
+import '../state/account_privacy.dart';
 import '../state/app_state.dart';
 import '../utils.dart';
+import '../widgets/account_pin_dialog.dart';
+import '../widgets/category_icon.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(appStateProvider);
+    final privacy = ref.watch(accountPrivacyProvider);
     return Scaffold(
       appBar: AppBar(
         title: const Text('我的', style: TextStyle(fontWeight: FontWeight.w700)),
@@ -54,6 +58,48 @@ class SettingsScreen extends ConsumerWidget {
                     : formatMoney(state.currentBudget!.amount),
               ),
               onTap: () => _setBudget(context, state),
+            ),
+          ),
+          const SizedBox(height: 14),
+          const _SectionTitle('隐私'),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.lock_outline),
+              title: const Text('账户密码'),
+              subtitle: Text(privacy.enabled ? '已开启' : '保护账户页及余额'),
+              onTap: () async {
+                if (!privacy.enabled) {
+                  await showAccountPinDialog(
+                    context,
+                    privacy,
+                    AccountPinAction.set,
+                  );
+                  return;
+                }
+                final action = await showModalBottomSheet<AccountPinAction>(
+                  context: context,
+                  builder: (context) => SafeArea(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ListTile(
+                          title: const Text('更改密码'),
+                          onTap: () =>
+                              Navigator.pop(context, AccountPinAction.change),
+                        ),
+                        ListTile(
+                          title: const Text('关闭密码保护'),
+                          onTap: () =>
+                              Navigator.pop(context, AccountPinAction.disable),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+                if (context.mounted && action != null) {
+                  await showAccountPinDialog(context, privacy, action);
+                }
+              },
             ),
           ),
           const SizedBox(height: 14),
@@ -122,7 +168,7 @@ class SettingsScreen extends ConsumerWidget {
               trailing: Text(
                 String.fromEnvironment(
                   'FLUTTER_BUILD_NAME',
-                  defaultValue: '1.1.0',
+                  defaultValue: '1.2.0',
                 ),
               ),
             ),
@@ -329,9 +375,18 @@ class SettingsScreen extends ConsumerWidget {
       '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 }
 
-class CategoryManagementScreen extends StatelessWidget {
+class CategoryManagementScreen extends StatefulWidget {
   const CategoryManagementScreen({required this.state, super.key});
   final AppState state;
+
+  @override
+  State<CategoryManagementScreen> createState() =>
+      _CategoryManagementScreenState();
+}
+
+class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
+  AppState get state => widget.state;
+  bool sorting = false;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -362,135 +417,219 @@ class CategoryManagementScreen extends StatelessWidget {
             ),
           ],
         ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-          children: [
-            _CategoryGroup(
-              title: '支出分类',
-              categories: expense,
-              state: state,
-              onAddChild: (parent) =>
-                  _add(context, parent.type, parent: parent),
-            ),
-            const SizedBox(height: 18),
-            _CategoryGroup(
-              title: '收入分类',
-              categories: income,
-              state: state,
-              onAddChild: (parent) =>
-                  _add(context, parent.type, parent: parent),
-            ),
-          ],
+        body: IgnorePointer(
+          ignoring: sorting,
+          child: CustomScrollView(
+            slivers: [
+              for (final (title, categories) in [
+                ('支出分类', expense),
+                ('收入分类', income),
+              ]) ...[
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                    child: Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  sliver: _CategoryGroup(
+                    categories: categories,
+                    state: state,
+                    onAddChild: (parent) =>
+                        _add(context, parent.type, parent: parent),
+                    onReorder: _reorder,
+                  ),
+                ),
+              ],
+              const SliverToBoxAdapter(child: SizedBox(height: 28)),
+            ],
+          ),
         ),
       );
     },
   );
+
+  Future<void> _reorder(List<Category> peers, int from, int to) async {
+    if (sorting || from == to) return;
+    final reordered = [...peers];
+    reordered.insert(to, reordered.removeAt(from));
+    setState(() => sorting = true);
+    try {
+      await state.reorderCategories(reordered);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('排序保存失败，请重试')));
+      }
+    } finally {
+      if (mounted) setState(() => sorting = false);
+    }
+  }
 
   Future<void> _add(
     BuildContext context,
     EntryType type, {
     Category? parent,
   }) async {
-    final name = TextEditingController();
+    var name = '';
+    var icon =
+        parent?.icon ??
+        (type == EntryType.expense ? 'material:more' : 'material:income');
     final result = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('新增${type.label}分类'),
-        content: TextField(
-          controller: name,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: '分类名称'),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: Text('新增${type.label}分类'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                autofocus: true,
+                onChanged: (value) => setState(() => name = value.trim()),
+                decoration: const InputDecoration(labelText: '分类名称'),
+              ),
+              ListTile(
+                leading: CategoryIcon(icon),
+                title: const Text('选择图标'),
+                onTap: () async {
+                  final selected = await pickCategoryIcon(context, icon);
+                  if (context.mounted && selected != null) {
+                    setState(() => icon = selected);
+                  }
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: name.isEmpty
+                  ? null
+                  : () => Navigator.pop(context, true),
+              child: const Text('新增'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('新增'),
-          ),
-        ],
       ),
     );
-    if (result == true && name.text.trim().isNotEmpty)
-      await state.addCategory(
-        name.text.trim(),
-        type,
-        parent?.icon ?? (type == EntryType.expense ? '📦' : '✨'),
-        parentId: parent?.id,
-      );
-    WidgetsBinding.instance.addPostFrameCallback((_) => name.dispose());
+    if (result == true) {
+      await state.addCategory(name, type, icon, parentId: parent?.id);
+    }
   }
 }
 
 class _CategoryGroup extends StatelessWidget {
   const _CategoryGroup({
-    required this.title,
     required this.categories,
     required this.state,
     required this.onAddChild,
+    required this.onReorder,
   });
-  final String title;
   final List<Category> categories;
   final AppState state;
   final ValueChanged<Category> onAddChild;
+  final void Function(List<Category>, int, int) onReorder;
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(title, style: Theme.of(context).textTheme.titleMedium),
-      for (final parent in categories) ...[
-        _tile(context, parent, categories),
-        for (final child in state.categories.where(
-          (c) => c.parentId == parent.id,
-        ))
-          Padding(
-            padding: const EdgeInsets.only(left: 36),
-            child: _tile(
-              context,
-              child,
-              state.categories.where((c) => c.parentId == parent.id).toList(),
-            ),
-          ),
-      ],
-    ],
+  Widget build(BuildContext context) => SliverReorderableList(
+    itemCount: categories.length,
+    // 使用旧回调以兼容项目支持的最低 Flutter 版本。
+    // ignore: deprecated_member_use
+    onReorder: (from, to) =>
+        onReorder(categories, from, to > from ? to - 1 : to),
+    itemBuilder: (context, index) {
+      final parent = categories[index];
+      final children = state.categories
+          .where((c) => c.parentId == parent.id)
+          .toList();
+      return Material(
+        key: ValueKey(parent.id),
+        color: Theme.of(context).colorScheme.surface,
+        child: Column(
+          children: [
+            _dragTile(context, categories, index),
+            if (children.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 24),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(context).height * .45,
+                  ),
+                  child: ReorderableListView.builder(
+                    primary: false,
+                    shrinkWrap: true,
+                    buildDefaultDragHandles: false,
+                    itemCount: children.length,
+                    // ignore: deprecated_member_use
+                    onReorder: (from, to) =>
+                        onReorder(children, from, to > from ? to - 1 : to),
+                    itemBuilder: (context, index) => Material(
+                      key: ValueKey(children[index].id),
+                      color: Theme.of(context).colorScheme.surface,
+                      child: _dragTile(context, children, index),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    },
   );
 
-  Widget _tile(BuildContext context, Category category, List<Category> peers) {
-    final index = peers.indexOf(category);
-    return ListTile(
-      leading: category.parentId == null
-          ? Text(category.icon, style: const TextStyle(fontSize: 21))
-          : null,
-      title: Text(category.name),
-      subtitle: category.isArchived ? const Text('已停用') : null,
-      trailing: PopupMenuButton<String>(
-        onSelected: (action) async {
-          switch (action) {
-            case 'rename':
-              await _rename(context, state, category);
-            case 'archive':
-              await state.archiveCategory(category, !category.isArchived);
-            case 'child':
-              onAddChild(category);
-            case 'up':
-              final reordered = [...peers]
-                ..removeAt(index)
-                ..insert(index - 1, category);
-              await state.reorderCategories(reordered);
-          }
-        },
-        itemBuilder: (context) => [
-          const PopupMenuItem(value: 'rename', child: Text('改名')),
-          PopupMenuItem(
-            value: 'archive',
-            child: Text(category.isArchived ? '启用' : '停用'),
-          ),
-          if (category.parentId == null)
-            const PopupMenuItem(value: 'child', child: Text('新增细分分类')),
-          if (index > 0) const PopupMenuItem(value: 'up', child: Text('上移')),
-        ],
+  Widget _dragTile(BuildContext context, List<Category> peers, int index) {
+    final category = peers[index];
+    return ReorderableDelayedDragStartListener(
+      index: index,
+      enabled: peers.length > 1,
+      child: ListTile(
+        leading: CategoryIcon(category.icon),
+        title: Text(category.name),
+        subtitle: category.isArchived ? const Text('已停用') : null,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (peers.length > 1)
+              const Tooltip(message: '长按拖动排序', child: Icon(Icons.drag_handle)),
+            PopupMenuButton<String>(
+              onSelected: (action) async {
+                switch (action) {
+                  case 'rename':
+                    await _rename(context, state, category);
+                  case 'icon':
+                    final icon = await pickCategoryIcon(context, category.icon);
+                    if (icon != null)
+                      await state.editCategory(category, icon: icon);
+                  case 'archive':
+                    await state.archiveCategory(category, !category.isArchived);
+                  case 'child':
+                    onAddChild(category);
+                  case 'up':
+                    onReorder(peers, index, index - 1);
+                }
+              },
+              itemBuilder: (context) => [
+                const PopupMenuItem(value: 'rename', child: Text('改名')),
+                const PopupMenuItem(value: 'icon', child: Text('更换图标')),
+                PopupMenuItem(
+                  value: 'archive',
+                  child: Text(category.isArchived ? '启用' : '停用'),
+                ),
+                if (category.parentId == null)
+                  const PopupMenuItem(value: 'child', child: Text('新增细分分类')),
+                if (index > 0)
+                  const PopupMenuItem(value: 'up', child: Text('上移')),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -500,12 +639,16 @@ class _CategoryGroup extends StatelessWidget {
     AppState state,
     Category category,
   ) async {
-    final controller = TextEditingController(text: category.name);
+    var name = category.name;
     final result = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('修改分类名称'),
-        content: TextField(controller: controller, autofocus: true),
+        content: TextFormField(
+          initialValue: name,
+          autofocus: true,
+          onChanged: (value) => name = value.trim(),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -518,9 +661,9 @@ class _CategoryGroup extends StatelessWidget {
         ],
       ),
     );
-    if (result == true && controller.text.trim().isNotEmpty)
-      await state.renameCategory(category, controller.text.trim());
-    controller.dispose();
+    if (result == true && name.isNotEmpty) {
+      await state.editCategory(category, name: name);
+    }
   }
 }
 

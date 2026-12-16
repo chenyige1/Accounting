@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models.dart';
 import '../state/app_state.dart';
 import '../utils.dart';
+import 'category_icon.dart';
 
 class EntryTile extends StatelessWidget {
   const EntryTile({
@@ -48,10 +49,7 @@ class EntryTile extends StatelessWidget {
       leading: CircleAvatar(
         radius: 21,
         backgroundColor: color.withValues(alpha: .12),
-        child: Text(
-          isTransfer ? '↔️' : (category?.icon ?? '🧾'),
-          style: const TextStyle(fontSize: 21),
-        ),
+        child: CategoryIcon(isTransfer ? '↔️' : (category?.icon ?? '🧾')),
       ),
       title: Text(
         isTransfer

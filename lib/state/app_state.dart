@@ -73,6 +73,29 @@ class AppState extends ChangeNotifier {
   Category? categoryById(int? id) =>
       id == null ? null : categories.where((item) => item.id == id).firstOrNull;
 
+  List<String> commonNotes(EntryType type, int? categoryId) {
+    if (type != EntryType.transfer && categoryId == null) return [];
+    final counts = <String, int>{};
+    final latest = <String, DateTime>{};
+    for (final entry in entries) {
+      if (entry.type != type || entry.categoryId != categoryId) continue;
+      final note = entry.note.trim();
+      if (note.isEmpty || note.length > 80) continue;
+      counts.update(note, (count) => count + 1, ifAbsent: () => 1);
+      latest.update(
+        note,
+        (date) => entry.date.isAfter(date) ? entry.date : date,
+        ifAbsent: () => entry.date,
+      );
+    }
+    final notes = counts.keys.toList()
+      ..sort((a, b) {
+        final frequency = counts[b]!.compareTo(counts[a]!);
+        return frequency != 0 ? frequency : latest[b]!.compareTo(latest[a]!);
+      });
+    return notes.take(6).toList();
+  }
+
   int accountBalance(Account account) {
     var balance = account.openingBalance;
     for (final entry in entries) {
@@ -174,11 +197,15 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> renameCategory(Category category, String name) async {
+  Future<void> editCategory(
+    Category category, {
+    String? name,
+    String? icon,
+  }) async {
     final updated = Category(
       id: category.id,
-      name: name,
-      icon: category.icon,
+      name: name ?? category.name,
+      icon: icon ?? category.icon,
       type: category.type,
       parentId: category.parentId,
       sortOrder: category.sortOrder,

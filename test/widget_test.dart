@@ -2,13 +2,135 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_accounting/amount_calculator.dart';
 import 'package:local_accounting/data/database.dart';
 import 'package:local_accounting/main.dart';
 import 'package:local_accounting/models.dart';
+import 'package:local_accounting/screens/entry_screen.dart';
+import 'package:local_accounting/screens/settings_screen.dart';
 import 'package:local_accounting/screens/statistics_screen.dart';
+import 'package:local_accounting/state/account_privacy.dart';
 import 'package:local_accounting/state/app_state.dart';
 
 void main() {
+  test('金额计算遵循四则运算优先级并在最后精确舍入', () {
+    expect(evaluateAmount('12.5+3×4'), 2450);
+    expect(evaluateAmount('0.01÷2'), 1);
+    expect(evaluateAmount('1÷3×3'), 100);
+    expect(evaluateAmount('1−2+3'), 200);
+    expect(evaluateAmount('1÷0'), isNull);
+    expect(evaluateAmount('1+'), isNull);
+    expect(evaluateAmount('9999999999.99+0.01'), isNull);
+  });
+
+  testWidgets('窄屏记账页按组选择细分分类、复用备注并计算金额', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(393, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await _openLedger(tester);
+    await tester.tap(find.text('记一笔'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ChoiceChip, '餐饮'), findsNothing);
+    await tester.tap(find.text('餐饮'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, '午餐'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('备注'));
+    await tester.pumpAndSettle();
+    expect(find.text('常用备注'), findsOneWidget);
+    expect(find.text('测试工资'), findsNothing);
+    await tester.tap(find.widgetWithText(ActionChip, '测试午餐'));
+    await tester.pumpAndSettle();
+    expect(find.text('测试午餐'), findsOneWidget);
+    await tester.tap(find.text('¥ 0.00'));
+    await tester.pumpAndSettle();
+    for (final key in ['1', '2', '+', '3', '×', '2', '=']) {
+      await tester.tap(find.text(key));
+      await tester.pump();
+    }
+    expect(find.text('¥ 18.00'), findsOneWidget);
+    expect(find.text('保存账单'), findsOneWidget);
+    expect(find.byType(EntryScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('密码保护会隐藏账户余额并在离开账户栏后锁定', (tester) async {
+    var credential = '';
+    final privacy = AccountPrivacy((value) async => credential = value);
+    await tester.runAsync(() async {
+      expect(await privacy.setPin('', '123456'), isNull);
+      expect(credential, isNot(contains('123456')));
+      expect(await privacy.unlock('654321'), '密码错误');
+      expect(privacy.locked, isTrue);
+      expect(await privacy.unlock('123456'), isNull);
+    });
+    await _openLedger(tester, privacy: privacy);
+    await tester.tap(find.text('账户'));
+    await tester.pumpAndSettle();
+    expect(find.text('总资产'), findsOneWidget);
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('账户'));
+    await tester.pumpAndSettle();
+    expect(find.text('总资产'), findsNothing);
+    expect(find.text('解锁账户'), findsOneWidget);
+  });
+
+  testWidgets('长按拖动会保存分类顺序', (tester) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final state = AppState(database);
+    await tester.runAsync(() => state.load());
+    await tester.pumpWidget(
+      MaterialApp(home: CategoryManagementScreen(state: state)),
+    );
+    await tester.pumpAndSettle();
+    final roots = state.categories
+        .where(
+          (category) =>
+              category.type == EntryType.expense && category.parentId == null,
+        )
+        .toList();
+    final first = find.text(roots[0].name);
+    final second = find.text(roots[1].name);
+    final from = tester.getCenter(second);
+    final to = tester.getCenter(first);
+    final gesture = await tester.startGesture(from);
+    await tester.pump(const Duration(milliseconds: 600));
+    await gesture.moveTo(to + const Offset(0, 20));
+    await tester.pump(const Duration(milliseconds: 300));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(
+      state.categories
+          .where(
+            (category) =>
+                category.type == EntryType.expense && category.parentId == null,
+          )
+          .first
+          .id,
+      roots[1].id,
+    );
+    final children = state.categories
+        .where((category) => category.parentId == roots[1].id)
+        .toList();
+    final childDrag = await tester.startGesture(
+      tester.getCenter(find.text(children[1].name)),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await childDrag.moveTo(
+      tester.getCenter(find.text(children[0].name)) + const Offset(0, 10),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await childDrag.up();
+    await tester.pumpAndSettle();
+    final persisted = await tester.runAsync(database.getCategories);
+    expect(
+      persisted!.firstWhere((category) => category.parentId == roots[1].id).id,
+      children[1].id,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('搜索类别、备注和金额，收支筛选同步更新笔数与合计', (tester) async {
     await _openLedger(tester);
     await tester.tap(find.byTooltip('搜索账单'));
@@ -81,7 +203,7 @@ void main() {
     final ranking = find.textContaining('较上月减少');
     await tester.ensureVisible(ranking);
     expect(find.text('较上月减少 ¥ 8.00'), findsOneWidget);
-    final dining = find.textContaining('🍴  餐饮');
+    final dining = find.ancestor(of: ranking, matching: find.byType(InkWell));
     await tester.ensureVisible(dining);
     await tester.pumpAndSettle();
     await tester.tap(dining);
@@ -91,7 +213,7 @@ void main() {
     expect(find.textContaining('上月午餐'), findsNothing);
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
-    final salary = find.textContaining('💰  工资');
+    final salary = find.widgetWithText(InkWell, '工资');
     await tester.ensureVisible(salary);
     await tester.pumpAndSettle();
     await tester.tap(salary);
@@ -163,7 +285,7 @@ void main() {
   });
 }
 
-Future<void> _openLedger(WidgetTester tester) async {
+Future<void> _openLedger(WidgetTester tester, {AccountPrivacy? privacy}) async {
   final database = AppDatabase(NativeDatabase.memory());
   addTearDown(database.close);
   final state = AppState(database)
@@ -219,7 +341,11 @@ Future<void> _openLedger(WidgetTester tester) async {
     ];
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [appStateProvider.overrideWith((ref) => state)],
+      overrides: [
+        appStateProvider.overrideWith((ref) => state),
+        if (privacy != null)
+          accountPrivacyProvider.overrideWith((ref) => privacy),
+      ],
       child: const AccountingApp(),
     ),
   );

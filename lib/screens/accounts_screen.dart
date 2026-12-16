@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../main.dart';
 import '../models.dart';
+import '../state/account_privacy.dart';
 import '../state/app_state.dart';
 import '../utils.dart';
+import '../widgets/account_pin_dialog.dart';
 import '../widgets/entry_tile.dart';
 import 'entry_screen.dart';
 
@@ -12,6 +14,8 @@ class AccountsScreen extends ConsumerWidget {
   const AccountsScreen({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final privacy = ref.watch(accountPrivacyProvider);
+    if (privacy.locked) return _LockedAccounts(privacy: privacy);
     final state = ref.watch(appStateProvider);
     final total = state.accounts.fold(
       0,
@@ -21,6 +25,12 @@ class AccountsScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('账户', style: TextStyle(fontWeight: FontWeight.w700)),
         actions: [
+          if (privacy.enabled)
+            IconButton(
+              tooltip: '锁定账户',
+              onPressed: privacy.lock,
+              icon: const Icon(Icons.lock_outline),
+            ),
           IconButton(
             onPressed: () => _addAccount(context, state),
             icon: const Icon(Icons.add),
@@ -108,6 +118,8 @@ class _AccountDetail extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final privacy = ref.watch(accountPrivacyProvider);
+    if (privacy.locked) return _LockedAccounts(privacy: privacy);
     final state = ref.watch(appStateProvider);
     final account = state.accountById(id);
     if (account == null)
@@ -151,6 +163,31 @@ class _AccountDetail extends ConsumerWidget {
   }
 }
 
+class _LockedAccounts extends StatelessWidget {
+  const _LockedAccounts({required this.privacy});
+
+  final AccountPrivacy privacy;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('账户')),
+    body: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.lock_outline, size: 40),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: () =>
+                showAccountPinDialog(context, privacy, AccountPinAction.unlock),
+            child: const Text('解锁账户'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 Future<void> _editAccount(
   BuildContext context,
   AppState state, [
@@ -161,47 +198,63 @@ Future<void> _editAccount(
   final form = GlobalKey<FormState>();
   final result = await showDialog<bool>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: Text(account == null ? '添加账户' : '编辑账户'),
-      content: Form(
-        key: form,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextFormField(
-              initialValue: name,
-              maxLength: 30,
-              decoration: const InputDecoration(labelText: '账户名称'),
-              onChanged: (value) => name = value.trim(),
-              validator: (_) => name.isEmpty ? '请输入账户名称' : null,
-            ),
-            const SizedBox(height: 8),
-            TextFormField(
-              initialValue: balance,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-                signed: true,
+    builder: (context) => Consumer(
+      builder: (context, ref, _) {
+        if (ref.watch(accountPrivacyProvider).locked) {
+          return AlertDialog(
+            title: const Text('账户已锁定'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('关闭'),
               ),
-              decoration: const InputDecoration(labelText: '初始余额（元）'),
-              onChanged: (value) => balance = value,
-              validator: (_) =>
-                  parseCents(balance, signed: true) == null ? '请输入有效金额' : null,
+            ],
+          );
+        }
+        return AlertDialog(
+          title: Text(account == null ? '添加账户' : '编辑账户'),
+          content: Form(
+            key: form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  initialValue: name,
+                  maxLength: 30,
+                  decoration: const InputDecoration(labelText: '账户名称'),
+                  onChanged: (value) => name = value.trim(),
+                  validator: (_) => name.isEmpty ? '请输入账户名称' : null,
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  initialValue: balance,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  ),
+                  decoration: const InputDecoration(labelText: '初始余额（元）'),
+                  onChanged: (value) => balance = value,
+                  validator: (_) => parseCents(balance, signed: true) == null
+                      ? '请输入有效金额'
+                      : null,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (form.currentState!.validate()) Navigator.pop(context, true);
+              },
+              child: const Text('保存'),
             ),
           ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (form.currentState!.validate()) Navigator.pop(context, true);
-          },
-          child: const Text('保存'),
-        ),
-      ],
+        );
+      },
     ),
   );
   if (result != true) return;
