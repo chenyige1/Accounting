@@ -29,7 +29,15 @@ class _AccountPinDialogState extends State<_AccountPinDialog> {
   String current = '';
   String replacement = '';
   bool busy = false;
+  bool keyboardScheduled = false;
   String? error;
+  final pinFocus = FocusNode();
+
+  @override
+  void dispose() {
+    pinFocus.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -37,7 +45,7 @@ class _AccountPinDialogState extends State<_AccountPinDialog> {
     final needsCurrent = action != AccountPinAction.set;
     final needsNew =
         action == AccountPinAction.set || action == AccountPinAction.change;
-    return PopScope(
+    final dialog = PopScope(
       canPop: !busy,
       child: AlertDialog(
         scrollable: true,
@@ -55,8 +63,11 @@ class _AccountPinDialogState extends State<_AccountPinDialog> {
               if (needsCurrent)
                 _field(
                   action == AccountPinAction.unlock ? '账户密码' : '当前密码',
-                  autofocus: true,
+                  autofocus: action != AccountPinAction.unlock,
                   onChanged: (value) => current = value,
+                  focusNode: action == AccountPinAction.unlock
+                      ? pinFocus
+                      : null,
                 ),
               if (needsNew) ...[
                 if (needsCurrent) const SizedBox(height: 12),
@@ -106,6 +117,14 @@ class _AccountPinDialogState extends State<_AccountPinDialog> {
         ],
       ),
     );
+    if (action == AccountPinAction.unlock && !keyboardScheduled) {
+      keyboardScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        await Future<void>.delayed(const Duration(milliseconds: 220));
+        if (mounted) pinFocus.requestFocus();
+      });
+    }
+    return dialog;
   }
 
   Widget _field(
@@ -113,9 +132,11 @@ class _AccountPinDialogState extends State<_AccountPinDialog> {
     bool autofocus = false,
     bool matchesReplacement = false,
     ValueChanged<String>? onChanged,
+    FocusNode? focusNode,
   }) => TextFormField(
     autofocus: autofocus,
     readOnly: busy,
+    focusNode: focusNode,
     obscureText: true,
     enableSuggestions: false,
     autocorrect: false,

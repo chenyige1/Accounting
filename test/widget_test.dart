@@ -59,8 +59,9 @@ void main() {
     await tester.runAsync(() async {
       expect(await privacy.setPin('', '123456'), isNull);
       expect(credential, isNot(contains('123456')));
+      expect(credential, startsWith('pbkdf2-120000:'));
       expect(await privacy.unlock('654321'), '密码错误');
-      expect(privacy.locked, isTrue);
+    expect(privacy.locked, isTrue);
       expect(await privacy.unlock('123456'), isNull);
     });
     await _openLedger(tester, privacy: privacy);

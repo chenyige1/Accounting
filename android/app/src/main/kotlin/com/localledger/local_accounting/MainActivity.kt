@@ -26,7 +26,9 @@ class MainActivity : FlutterActivity() {
             val pin = call.argument<String>("pin")
             val salt = call.argument<ByteArray>("salt")
             val legacy = call.argument<Boolean>("legacy") ?: false
-            if (pin == null || !pin.matches(Regex("[0-9]{6,12}")) || salt?.size != 16) {
+            val iterations = call.argument<Int>("iterations") ?: 600_000
+            if (pin == null || !pin.matches(Regex("[0-9]{6,12}")) ||
+                salt?.size != 16 || iterations !in 60_000..600_000) {
                 result.error("invalid_pin_input", "密码参数无效", null)
                 return@setMethodCallHandler
             }
@@ -36,7 +38,7 @@ class MainActivity : FlutterActivity() {
                     mac.init(SecretKeySpec(pin.toByteArray(Charsets.UTF_8), "HmacSHA256"))
                     var block = mac.doFinal(salt + byteArrayOf(0, 0, 0, 1))
                     val digest = block.copyOf()
-                    repeat(599_999) {
+                    repeat(iterations - 1) {
                         block = mac.doFinal(block)
                         for (index in digest.indices) {
                             digest[index] =
@@ -45,7 +47,7 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(digest)
                 } else {
-                    val spec = PBEKeySpec(pin.toCharArray(), salt, 600_000, 256)
+                    val spec = PBEKeySpec(pin.toCharArray(), salt, iterations, 256)
                     try {
                         val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
                         result.success(factory.generateSecret(spec).encoded)

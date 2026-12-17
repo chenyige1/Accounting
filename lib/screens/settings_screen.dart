@@ -168,7 +168,7 @@ class SettingsScreen extends ConsumerWidget {
               trailing: Text(
                 String.fromEnvironment(
                   'FLUTTER_BUILD_NAME',
-                  defaultValue: '1.2.1',
+                  defaultValue: '1.2.2',
                 ),
               ),
             ),
