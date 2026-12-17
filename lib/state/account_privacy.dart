@@ -92,7 +92,7 @@ class AccountPrivacy extends ChangeNotifier {
     }
     final actual = nativeCredential
         ? await _derivePinOnPlatform(pin, salt)
-        : await compute(_derivePin, (pin, salt));
+        : await _derivePinOnPlatform(pin, salt, legacy: true);
     var difference = actual.length ^ expected.length;
     for (var i = 0; i < min(actual.length, expected.length); i++) {
       difference |= actual[i] ^ expected[i];
@@ -116,12 +116,16 @@ const _privacyChannel = MethodChannel(
   'com.localledger.local_accounting/account_privacy',
 );
 
-Future<List<int>> _derivePinOnPlatform(String pin, List<int> salt) async {
+Future<List<int>> _derivePinOnPlatform(
+  String pin,
+  List<int> salt, {
+  bool legacy = false,
+}) async {
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
     try {
       final digest = await _privacyChannel.invokeMethod<Uint8List>(
         'derivePin',
-        {'pin': pin, 'salt': Uint8List.fromList(salt)},
+        {'pin': pin, 'salt': Uint8List.fromList(salt), 'legacy': legacy},
       );
       if (digest != null) return digest;
     } on MissingPluginException {
