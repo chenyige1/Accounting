@@ -1,3 +1,4 @@
+import 'package:characters/characters.dart';
 import 'package:flutter/material.dart';
 
 const categoryIcons = {
@@ -52,6 +53,11 @@ class CategoryIcon extends StatelessWidget {
   }
 }
 
+final _emoji = RegExp(
+  r'\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\uFE0F?\u20E3',
+  unicode: true,
+);
+
 Future<String?> pickCategoryIcon(BuildContext context, String current) =>
     showDialog<String>(
       context: context,
@@ -63,6 +69,19 @@ Future<String?> pickCategoryIcon(BuildContext context, String current) =>
             child: Wrap(
               spacing: 4,
               children: [
+                for (final (label, emoji) in [
+                  ('零食', '🍪'),
+                  ('水果', '🍎'),
+                  ('饮料', '🧋'),
+                  ('服饰', '👕'),
+                  ('宠物', '🐾'),
+                  ('旅行', '🧳'),
+                ])
+                  IconButton(
+                    tooltip: 'Emoji · $label',
+                    onPressed: () => Navigator.pop(context, emoji),
+                    icon: CategoryIcon(emoji),
+                  ),
                 for (final item in categoryIcons.entries)
                   IconButton(
                     tooltip: item.value.$2,
@@ -77,9 +96,56 @@ Future<String?> pickCategoryIcon(BuildContext context, String current) =>
         ),
         actions: [
           TextButton(
+            onPressed: () async {
+              final emoji = await _customEmoji(context, current);
+              if (context.mounted && emoji != null) {
+                Navigator.pop(context, emoji);
+              }
+            },
+            child: const Text('自定义 Emoji'),
+          ),
+          TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('取消'),
           ),
         ],
       ),
     );
+
+Future<String?> _customEmoji(BuildContext context, String current) {
+  final form = GlobalKey<FormState>();
+  var emoji = _isEmoji(current) ? current : '';
+  return showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('自定义 Emoji'),
+      content: Form(
+        key: form,
+        child: TextFormField(
+          autofocus: true,
+          initialValue: emoji,
+          maxLength: 1,
+          onChanged: (value) => emoji = value.trim(),
+          validator: (value) =>
+              _isEmoji(value?.trim() ?? '') ? null : '请输入一个 Emoji',
+          decoration: const InputDecoration(hintText: '从键盘选择或粘贴 Emoji'),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (form.currentState!.validate()) Navigator.pop(context, emoji);
+          },
+          child: const Text('使用'),
+        ),
+      ],
+    ),
+  );
+}
+
+bool _isEmoji(String value) =>
+    value.characters.length == 1 && _emoji.hasMatch(value);

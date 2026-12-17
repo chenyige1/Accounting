@@ -160,15 +160,26 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
             for (final category in state.categories.where(
               (c) =>
                   c.type == EntryType.expense &&
-                  c.parentId == null &&
-                  (!c.isArchived ||
+                  ((c.parentId == null && !c.isArchived) ||
                       state.monthBudgets.any((b) => b.categoryId == c.id)),
             ))
               _BudgetRow(
-                title: category.name,
+                title: [
+                  if (state.categoryById(category.parentId) case final parent?)
+                    parent.name,
+                  category.name,
+                ].join(' / '),
                 categoryId: category.id,
                 state: state,
-                expense: expensesByCategory[category.id] ?? 0,
+                expense: category.parentId == null
+                    ? expensesByCategory[category.id] ?? 0
+                    : entries
+                          .where(
+                            (entry) =>
+                                entry.categoryId == category.id &&
+                                entry.type == EntryType.expense,
+                          )
+                          .fold(0, (sum, entry) => sum + entry.amount),
               ),
           ],
         ],
@@ -260,11 +271,7 @@ class _CategoryRanking extends StatelessWidget {
               children: [
                 CategoryIcon(category?.icon ?? '📦', size: 19),
                 const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    category?.name ?? '未分类',
-                  ),
-                ),
+                Expanded(child: Text(category?.name ?? '未分类')),
                 Text(
                   formatMoney(current),
                   style: const TextStyle(fontWeight: FontWeight.w700),

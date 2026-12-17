@@ -2,6 +2,15 @@
 
 这是一个面向 Redmi Note 12 Turbo 的离线记账 Flutter 应用。数据保存在手机本地 SQLite 数据库中，不需要登录或网络连接。
 
+## 界面预览
+
+下面的预览使用演示账单绘制，真实数据只保存在本地设备。
+
+<p>
+  <img src="docs/preview/accounts.svg" alt="账户页资产显隐预览" width="260">
+  <img src="docs/preview/entry.svg" alt="记一笔页分类与数字面板预览" width="260">
+</p>
+
 ## 当前功能
 
 - 首页按天显示账单，顶部可切换月份并查看收支、结余和预算
@@ -49,6 +58,8 @@ flutter build apk --release --target-platform android-arm64
 ```
 
 把 `build/app/outputs/flutter-apk/app-release.apk` 传到手机，从系统文件管理器打开。系统提示时，允许该文件管理器安装应用。开启 USB 调试后，也可以运行 `adb install -r build/app/outputs/flutter-apk/app-release.apk`。
+
+当前发布包是 Android **arm64-v8a** 架构，适用于 Redmi Note 12 Turbo 以及绝大多数 64 位 Android 手机。系统版本要求由 Flutter 当前工具链决定，打包时以 lutter.minSdkVersion 为准。Android 设备可在「设置 → 关于手机」确认系统版本和处理器架构。纯 32 位设备不适用当前 arm64 安装包，后续需要单独构建 rmeabi-v7a 包。
 
 项目默认用本机调试密钥签名，适合试装。长期自用可用 `keytool` 生成自己的发布密钥，再创建 `android/key.properties`，填入 `storeFile`、`storePassword`、`keyAlias` 和 `keyPassword`。`storeFile` 可使用正斜杠表示 Windows 绝对路径。请备份密钥和密码。
 

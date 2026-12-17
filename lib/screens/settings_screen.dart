@@ -168,7 +168,7 @@ class SettingsScreen extends ConsumerWidget {
               trailing: Text(
                 String.fromEnvironment(
                   'FLUTTER_BUILD_NAME',
-                  defaultValue: '1.2.0',
+                  defaultValue: '1.2.1',
                 ),
               ),
             ),
@@ -607,6 +607,8 @@ class _CategoryGroup extends StatelessWidget {
                     final icon = await pickCategoryIcon(context, category.icon);
                     if (icon != null)
                       await state.editCategory(category, icon: icon);
+                  case 'move':
+                    await _move(context, category);
                   case 'archive':
                     await state.archiveCategory(category, !category.isArchived);
                   case 'child':
@@ -618,6 +620,7 @@ class _CategoryGroup extends StatelessWidget {
               itemBuilder: (context) => [
                 const PopupMenuItem(value: 'rename', child: Text('改名')),
                 const PopupMenuItem(value: 'icon', child: Text('更换图标')),
+                const PopupMenuItem(value: 'move', child: Text('调整分类层级')),
                 PopupMenuItem(
                   value: 'archive',
                   child: Text(category.isArchived ? '启用' : '停用'),
@@ -632,6 +635,68 @@ class _CategoryGroup extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _move(BuildContext context, Category category) async {
+    final hasChildren = state.hasSubcategories(category.id);
+    final options = hasChildren
+        ? <Category>[]
+        : state.categoryParentOptions(category);
+    final selected = await showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('调整分类层级'),
+        children: [
+          if (hasChildren)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 0, 24, 12),
+              child: Text('请先移动已有的细分分类，再将此分类降为细分。'),
+            ),
+          if (category.parentId != null)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, 0),
+              child: const Text('设为一级分类'),
+            ),
+          for (final parent in options)
+            if (parent.id != category.parentId)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, parent.id),
+                child: Row(
+                  children: [
+                    CategoryIcon(parent.icon, size: 18),
+                    const SizedBox(width: 8),
+                    Flexible(child: Text('移到 ${parent.name} 下')),
+                  ],
+                ),
+              ),
+          if (!hasChildren && category.parentId == null && options.isEmpty)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 0, 24, 12),
+              child: Text('目前没有可选的同类型一级分类。'),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+        ],
+      ),
+    );
+    if (selected == null) return;
+    try {
+      await state.moveCategory(category.id, selected == 0 ? null : selected);
+    } on StateError catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('分类移动失败，请重试')));
+      }
+    }
   }
 
   Future<void> _rename(

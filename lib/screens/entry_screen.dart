@@ -72,136 +72,151 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
         .where((a) => a.id == toAccountId)
         .firstOrNull
         ?.name;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.entry == null ? '记一笔' : '编辑账单'),
-        actions: [
-          if (widget.entry != null)
-            IconButton(
-              tooltip: '删除账单',
-              onPressed: busy ? null : () => _delete(context),
-              icon: const Icon(Icons.delete_outline),
-            ),
-        ],
-      ),
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: SegmentedButton<EntryType>(
-                segments: const [
-                  ButtonSegment(
-                    value: EntryType.expense,
-                    label: Text('支出'),
-                    icon: Icon(Icons.arrow_upward),
-                  ),
-                  ButtonSegment(
-                    value: EntryType.income,
-                    label: Text('收入'),
-                    icon: Icon(Icons.arrow_downward),
-                  ),
-                  ButtonSegment(
-                    value: EntryType.transfer,
-                    label: Text('转账'),
-                    icon: Icon(Icons.swap_horiz),
-                  ),
-                ],
-                selected: {type},
-                onSelectionChanged: busy
-                    ? null
-                    : (values) => setState(() {
-                        type = values.first;
-                        categoryId = null;
-                      }),
+    return PopScope(
+      canPop: !keypadOpen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && keypadOpen) _closeKeypad();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(widget.entry == null ? '记一笔' : '编辑账单'),
+          actions: [
+            if (widget.entry != null)
+              IconButton(
+                tooltip: '删除账单',
+                onPressed: busy ? null : () => _delete(context),
+                icon: const Icon(Icons.delete_outline),
               ),
-            ),
-            if (!transfer)
-              Expanded(child: _categories(state))
-            else
-              const Spacer(),
           ],
         ),
-      ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-        child: Material(
-          elevation: 4,
-          color: Theme.of(context).colorScheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(22),
-          clipBehavior: Clip.antiAlias,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    _field(
-                      Icons.account_balance_wallet_outlined,
-                      '账户',
-                      transfer
-                          ? '${sourceName ?? '转出'} → ${destinationName ?? '转入'}'
-                          : sourceName ?? '未选择',
-                      () => _chooseAccounts(accounts, source),
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 4,
+                ),
+                child: SegmentedButton<EntryType>(
+                  segments: const [
+                    ButtonSegment(
+                      value: EntryType.expense,
+                      label: Text('支出'),
+                      icon: Icon(Icons.arrow_upward),
                     ),
-                    _field(
-                      Icons.edit_note,
-                      '备注',
-                      note.isEmpty ? '添加' : note,
-                      () => _editNote(state),
+                    ButtonSegment(
+                      value: EntryType.income,
+                      label: Text('收入'),
+                      icon: Icon(Icons.arrow_downward),
                     ),
-                    _field(
-                      Icons.event_outlined,
-                      '日期',
-                      formatDate(date),
-                      _pickDate,
+                    ButtonSegment(
+                      value: EntryType.transfer,
+                      label: Text('转账'),
+                      icon: Icon(Icons.swap_horiz),
                     ),
                   ],
+                  selected: {type},
+                  onSelectionChanged: busy
+                      ? null
+                      : (values) => setState(() {
+                          type = values.first;
+                          categoryId = null;
+                        }),
                 ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextButton.icon(
-                        onPressed: busy
-                            ? null
-                            : () => setState(() => keypadOpen = !keypadOpen),
-                        icon: Icon(
-                          keypadOpen
-                              ? Icons.keyboard_hide_outlined
-                              : Icons.calculate_outlined,
-                        ),
-                        label: Text(
-                          amount.isEmpty ? '¥ 0.00' : '¥ $amount',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleLarge,
+              ),
+              if (!transfer)
+                Expanded(child: _categories(state))
+              else
+                const Spacer(),
+            ],
+          ),
+        ),
+        bottomNavigationBar: SafeArea(
+          top: false,
+          minimum: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: Material(
+            elevation: 4,
+            color: Theme.of(context).colorScheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(22),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      _field(
+                        Icons.account_balance_wallet_outlined,
+                        '账户',
+                        transfer
+                            ? '${sourceName ?? '转出'} → ${destinationName ?? '转入'}'
+                            : sourceName ?? '未选择',
+                        () => _chooseAccounts(accounts, source),
+                      ),
+                      _field(
+                        Icons.edit_note,
+                        '备注',
+                        note.isEmpty ? '添加' : note,
+                        () => _editNote(state),
+                      ),
+                      _field(
+                        Icons.event_outlined,
+                        '日期',
+                        formatDate(date),
+                        _pickDate,
+                      ),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextButton.icon(
+                          onPressed: busy
+                              ? null
+                              : () => setState(() => keypadOpen = !keypadOpen),
+                          icon: Icon(
+                            keypadOpen
+                                ? Icons.keyboard_hide_outlined
+                                : Icons.calculate_outlined,
+                          ),
+                          label: Text(
+                            amount.isEmpty ? '¥ 0.00' : '¥ $amount',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
                         ),
                       ),
-                    ),
-                    FilledButton(
-                      onPressed: busy ? null : () => _save(state, source),
-                      child: const Text('保存账单'),
-                    ),
-                  ],
-                ),
-                if (keypadOpen)
-                  EntryKeypad(
-                    keyHeight: (MediaQuery.sizeOf(context).height * .07).clamp(
-                      26.0,
-                      46.0,
-                    ),
-                    onKey: busy ? null : _onKey,
+                      if (keypadOpen)
+                        IconButton(
+                          tooltip: '收起数字键盘',
+                          onPressed: _closeKeypad,
+                          icon: const Icon(Icons.keyboard_arrow_down),
+                        ),
+                      FilledButton(
+                        onPressed: busy ? null : () => _save(state, source),
+                        child: const Text('保存账单'),
+                      ),
+                    ],
                   ),
-              ],
+                  if (keypadOpen)
+                    EntryKeypad(
+                      keyHeight: (MediaQuery.sizeOf(context).height * .07)
+                          .clamp(26.0, 46.0),
+                      onKey: busy ? null : _onKey,
+                    ),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
   }
+
+  void _closeKeypad() => setState(() => keypadOpen = false);
 
   Widget _field(
     IconData icon,

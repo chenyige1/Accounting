@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -20,12 +21,19 @@ class AccountPrivacy extends ChangeNotifier {
       SharedPreferencesAsync().setString(preferenceKey, value);
   String _credential;
   bool _unlocked = false;
+  bool _balancesVisible = true;
   int _lockGeneration = 0;
   int _failedAttempts = 0;
   DateTime? _retryAfter;
 
   bool get enabled => _credential.isNotEmpty;
   bool get locked => enabled && !_unlocked;
+  bool get balancesVisible => _balancesVisible;
+
+  void toggleBalances() {
+    _balancesVisible = !_balancesVisible;
+    notifyListeners();
+  }
 
   void lock() {
     _lockGeneration++;
@@ -53,8 +61,8 @@ class AccountPrivacy extends ChangeNotifier {
     if (replacement.isNotEmpty) {
       final random = Random.secure();
       final salt = List.generate(16, (_) => random.nextInt(256));
-      final digest = await compute(_derivePin, (replacement, salt));
-      credential = '${base64Encode(salt)}:${base64Encode(digest)}';
+      final digest = await _derivePinOnPlatform(replacement, salt);
+      credential = 'pbkdf2:${base64Encode(salt)}:${base64Encode(digest)}';
     }
     await _saveCredential(credential);
     _credential = credential;
@@ -70,16 +78,21 @@ class AccountPrivacy extends ChangeNotifier {
       return '尝试次数过多，请稍后再试';
     }
     final parts = _credential.split(':');
-    if (parts.length != 2) return '无法读取账户密码设置';
+    final nativeCredential = parts.length == 3 && parts[0] == 'pbkdf2';
+    if (parts.length != (nativeCredential ? 3 : 2)) {
+      return '无法读取账户密码设置';
+    }
     final List<int> salt;
     final List<int> expected;
     try {
-      salt = base64Decode(parts[0]);
-      expected = base64Decode(parts[1]);
+      salt = base64Decode(nativeCredential ? parts[1] : parts[0]);
+      expected = base64Decode(nativeCredential ? parts[2] : parts[1]);
     } on FormatException {
       return '无法读取账户密码设置';
     }
-    final actual = await compute(_derivePin, (pin, salt));
+    final actual = nativeCredential
+        ? await _derivePinOnPlatform(pin, salt)
+        : await compute(_derivePin, (pin, salt));
     var difference = actual.length ^ expected.length;
     for (var i = 0; i < min(actual.length, expected.length); i++) {
       difference |= actual[i] ^ expected[i];
@@ -97,6 +110,25 @@ class AccountPrivacy extends ChangeNotifier {
     }
     return '密码错误';
   }
+}
+
+const _privacyChannel = MethodChannel(
+  'com.localledger.local_accounting/account_privacy',
+);
+
+Future<List<int>> _derivePinOnPlatform(String pin, List<int> salt) async {
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    try {
+      final digest = await _privacyChannel.invokeMethod<Uint8List>(
+        'derivePin',
+        {'pin': pin, 'salt': Uint8List.fromList(salt)},
+      );
+      if (digest != null) return digest;
+    } on MissingPluginException {
+      // 旧设备沿用 Dart 实现。
+    }
+  }
+  return compute(_derivePin, (pin, salt));
 }
 
 List<int> _derivePin((String, List<int>) input) {

@@ -56,12 +56,19 @@ class AccountsScreen extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  Text(
-                    formatMoney(total),
-                    style: const TextStyle(
-                      fontSize: 30,
-                      fontWeight: FontWeight.w800,
-                    ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          _balanceText(privacy, total),
+                          style: const TextStyle(
+                            fontSize: 30,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      _BalanceVisibility(privacy: privacy),
+                    ],
                   ),
                 ],
               ),
@@ -76,7 +83,9 @@ class AccountsScreen extends ConsumerWidget {
               subtitle: Text(
                 '${state.entries.where((entry) => entry.accountId == account.id || entry.toAccountId == account.id).length} 笔记录',
               ),
-              trailing: Text(formatMoney(state.accountBalance(account))),
+              trailing: Text(
+                _balanceText(privacy, state.accountBalance(account)),
+              ),
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute(
                   builder: (_) => _AccountDetail(id: account.id),
@@ -142,9 +151,16 @@ class _AccountDetail extends ConsumerWidget {
         padding: const EdgeInsets.all(16),
         children: [
           Text('当前余额', style: Theme.of(context).textTheme.labelLarge),
-          Text(
-            formatMoney(state.accountBalance(account)),
-            style: Theme.of(context).textTheme.headlineMedium,
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  _balanceText(privacy, state.accountBalance(account)),
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
+              ),
+              _BalanceVisibility(privacy: privacy),
+            ],
           ),
           const Divider(),
           if (entries.isEmpty) const ListTile(title: Text('暂无账单')),
@@ -161,6 +177,26 @@ class _AccountDetail extends ConsumerWidget {
       ),
     );
   }
+}
+
+String _balanceText(AccountPrivacy privacy, int cents) =>
+    privacy.balancesVisible ? formatMoney(cents) : '¥ ••••••';
+
+class _BalanceVisibility extends StatelessWidget {
+  const _BalanceVisibility({required this.privacy});
+
+  final AccountPrivacy privacy;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: privacy.balancesVisible ? '隐藏余额' : '显示余额',
+    icon: Icon(
+      privacy.balancesVisible
+          ? Icons.visibility_outlined
+          : Icons.visibility_off_outlined,
+    ),
+    onPressed: privacy.toggleBalances,
+  );
 }
 
 class _LockedAccounts extends StatelessWidget {

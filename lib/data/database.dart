@@ -226,6 +226,12 @@ class AppDatabase extends GeneratedDatabase {
     });
   }
 
+  Future<void> moveCategory(int id, int? parentId, int sortOrder) => _update(
+    'categories',
+    {'parent_id': parentId, 'sort_order': sortOrder},
+    id,
+  );
+
   Future<void> upsertBudget(Budget budget) async {
     if (budget.amount == 0) {
       await customStatement(

@@ -85,11 +85,23 @@ class _AccountPinDialogState extends State<_AccountPinDialog> {
           ),
           FilledButton(
             onPressed: busy ? null : _submit,
-            child: Text(switch (action) {
-              AccountPinAction.unlock => '解锁',
-              AccountPinAction.disable => '关闭',
-              _ => '保存',
-            }),
+            child: busy
+                ? const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox.square(
+                        dimension: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      SizedBox(width: 8),
+                      Text('处理中…'),
+                    ],
+                  )
+                : Text(switch (action) {
+                    AccountPinAction.unlock => '解锁',
+                    AccountPinAction.disable => '关闭',
+                    _ => '保存',
+                  }),
           ),
         ],
       ),

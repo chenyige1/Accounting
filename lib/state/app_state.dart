@@ -217,6 +217,48 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  List<Category> categoryParentOptions(Category category) => categories
+      .where(
+        (parent) =>
+            parent.id != category.id &&
+            parent.parentId == null &&
+            parent.type == category.type &&
+            !parent.isArchived,
+      )
+      .toList();
+
+  bool hasSubcategories(int categoryId) =>
+      categories.any((item) => item.parentId == categoryId);
+
+  Future<void> moveCategory(int id, int? parentId) async {
+    final category = categoryById(id);
+    if (category == null) throw StateError('分类已不存在');
+    if (category.parentId == parentId) return;
+    if (parentId != null &&
+        (hasSubcategories(id) ||
+            !categoryParentOptions(
+              category,
+            ).any((parent) => parent.id == parentId))) {
+      throw StateError('请选择同一收支类型下的一级分类，并确保当前分类没有细分');
+    }
+    final peers = categories.where(
+      (item) => item.type == category.type && item.parentId == parentId,
+    );
+    if (peers.any(
+      (item) =>
+          item.name.trim().toLowerCase() == category.name.trim().toLowerCase(),
+    )) {
+      throw StateError('目标层级已有同名分类，请先改名');
+    }
+    final order = peers.fold(
+      0,
+      (next, item) => item.sortOrder >= next ? item.sortOrder + 1 : next,
+    );
+    await database.moveCategory(id, parentId, order);
+    categories = await database.getCategories();
+    notifyListeners();
+  }
+
   Future<void> setBudget(int amount, {int categoryId = 0}) async {
     final budget = Budget(
       month: monthKey(selectedMonth),
